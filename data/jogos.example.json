@@ -1,0 +1,7 @@
+{
+  "jogos": [
+    { "nome": "Jogo 1", "numeros": [4, 12, 23, 35, 47, 58] },
+    { "nome": "Jogo 2", "numeros": [1, 9, 17, 28, 39, 60] },
+    { "nome": "Bolão família", "numeros": [5, 10, 15, 20, 25, 30, 35] }
+  ]
+}

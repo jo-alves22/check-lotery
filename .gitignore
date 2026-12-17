@@ -1,0 +1,6 @@
+node_modules/
+dist/
+
+# Segredos e dados pessoais — nunca versionar
+.env
+data/jogos.json
