@@ -223,6 +223,25 @@ input:focus { outline: 2px solid var(--primary); outline-offset: 1px; border-col
   font-size: 0.9rem;
 }
 
+.grupo { display: grid; gap: 10px; }
+.grupo + .grupo { margin-top: 6px; }
+.grupo-head {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  text-align: left;
+}
+.seta { font-size: 1.3rem; line-height: 1; transition: transform 0.15s; color: var(--primary); }
+.seta.aberta { transform: rotate(90deg); }
+.grupo-nome { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grupo-info { font-size: 0.85rem; color: var(--muted); white-space: nowrap; }
+.premio-badge { background: var(--gold); color: #fff; }
+.vazio { padding: 4px 12px; font-size: 0.9rem; }
+
 .lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .jogo { padding: 12px 14px; display: grid; gap: 10px; }
 .jogo.premio { border-color: var(--gold); border-width: 2px; }

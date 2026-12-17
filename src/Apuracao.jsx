@@ -16,7 +16,8 @@ function lerSalvos() {
 }
 
 export default function Apuracao({ usuario, onLogout, onUnauthorized }) {
-  const [jogos, setJogos] = useState([]);
+  const [boloes, setBoloes] = useState([]);
+  const [fechados, setFechados] = useState(() => new Set());
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [sorteados, setSorteados] = useState(lerSalvos);
@@ -27,7 +28,7 @@ export default function Apuracao({ usuario, onLogout, onUnauthorized }) {
     setCarregando(true);
     setErro('');
     try {
-      setJogos((await api.jogos()).jogos);
+      setBoloes((await api.jogos()).boloes);
     } catch (err) {
       if (err instanceof UnauthorizedError) return onUnauthorized();
       setErro(err.message);
@@ -61,26 +62,35 @@ export default function Apuracao({ usuario, onLogout, onUnauthorized }) {
     setTexto('');
   }
 
-  const resultados = useMemo(() => {
-    return jogos
-      .map((j) => {
-        const acertos = j.numeros.filter((n) => sorteadosSet.has(n)).length;
-        return { ...j, acertos, faixa: FAIXAS[acertos] };
-      })
-      .sort((a, b) => b.acertos - a.acertos || a.id - b.id);
-  }, [jogos, sorteadosSet]);
+  const grupos = useMemo(() => {
+    return boloes.map((b) => {
+      const jogos = b.jogos
+        .map((j) => {
+          const acertos = j.numeros.filter((n) => sorteadosSet.has(n)).length;
+          return { ...j, acertos, faixa: FAIXAS[acertos] };
+        })
+        .sort((x, y) => y.acertos - x.acertos || x.id - y.id);
+      return { ...b, jogos, resumo: resumir(jogos) };
+    });
+  }, [boloes, sorteadosSet]);
 
-  const resumo = useMemo(() => {
-    const r = { 6: 0, 5: 0, 4: 0, algum: 0 };
-    for (const j of resultados) {
-      if (j.faixa) r[j.acertos] += 1;
-      if (j.acertos > 0) r.algum += 1;
-    }
-    return r;
-  }, [resultados]);
+  const todosJogos = grupos.flatMap((g) => g.jogos);
+  const resumo = resumir(todosJogos);
+  const totalPremiados = resumo[6] + resumo[5] + resumo[4];
 
   const minimoAcertos = { todos: 0, acertos: 1, premiados: 4 }[filtro];
-  const visiveis = resultados.filter((j) => j.acertos >= minimoAcertos);
+  const gruposVisiveis = grupos
+    .map((g) => ({ ...g, visiveis: g.jogos.filter((j) => j.acertos >= minimoAcertos) }))
+    .filter((g) => filtro === 'todos' || g.visiveis.length > 0);
+
+  function alternarGrupo(id) {
+    setFechados((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(id)) novo.delete(id);
+      else novo.add(id);
+      return novo;
+    });
+  }
 
   return (
     <div className="app">
@@ -155,7 +165,7 @@ export default function Apuracao({ usuario, onLogout, onUnauthorized }) {
 
           <div className="result-head">
             <h2 id="t-result">
-              Jogos <span className="muted">({jogos.length})</span>
+              Bolões <span className="muted">({boloes.length} · {todosJogos.length} jogos)</span>
             </h2>
             <button className="btn btn-ghost btn-sm" onClick={carregar} disabled={carregando}>
               {carregando ? 'Carregando…' : 'Recarregar'}
@@ -164,9 +174,9 @@ export default function Apuracao({ usuario, onLogout, onUnauthorized }) {
 
           <div className="filtros" role="tablist">
             {[
-              ['todos', `Todos (${resultados.length})`],
+              ['todos', `Todos (${todosJogos.length})`],
               ['acertos', `Com acertos (${resumo.algum})`],
-              ['premiados', `Premiados (${resumo[6] + resumo[5] + resumo[4]})`],
+              ['premiados', `Premiados (${totalPremiados})`],
             ].map(([k, label]) => (
               <button key={k} role="tab" aria-selected={filtro === k} className={`chip ${filtro === k ? 'ativo' : ''}`} onClick={() => setFiltro(k)}>
                 {label}
@@ -179,30 +189,66 @@ export default function Apuracao({ usuario, onLogout, onUnauthorized }) {
           )}
           {erro && <p className="error" role="alert">{erro}</p>}
 
-          <ul className="lista">
-            {visiveis.map((j) => (
-              <li key={j.id} className={`card jogo ${j.faixa ? `premio p${j.acertos}` : ''}`}>
-                <div className="jogo-head">
-                  <span className="jogo-nome">{j.nome}</span>
-                  <span className={`badge ${j.acertos ? 'tem' : ''}`}>
-                    {j.acertos} {j.acertos === 1 ? 'acerto' : 'acertos'}
-                    {j.faixa && <> · {j.faixa}</>}
+          {gruposVisiveis.map((g) => {
+            const aberto = !fechados.has(g.id);
+            const premiados = g.resumo[6] + g.resumo[5] + g.resumo[4];
+            return (
+              <section key={g.id} className="grupo">
+                <button className="grupo-head" onClick={() => alternarGrupo(g.id)} aria-expanded={aberto}>
+                  <span className={`seta ${aberto ? 'aberta' : ''}`} aria-hidden="true">›</span>
+                  <span className="grupo-nome">{g.nome}</span>
+                  <span className="grupo-info">
+                    {g.jogos.length} {g.jogos.length === 1 ? 'jogo' : 'jogos'}
+                    {g.jogos.length > 0 && <> · máx. {g.jogos[0].acertos}</>}
                   </span>
-                </div>
-                <div className="jogo-nums">
-                  {j.numeros.map((n) => (
-                    <span key={n} className={`mini ${sorteadosSet.has(n) ? 'hit' : ''}`}>{pad(n)}</span>
-                  ))}
-                </div>
-              </li>
-            ))}
-          </ul>
-          {!carregando && !erro && visiveis.length === 0 && (
+                  {premiados > 0 && (
+                    <span className="badge premio-badge">{premiados} {premiados === 1 ? 'premiado' : 'premiados'}</span>
+                  )}
+                </button>
+                {aberto && (
+                  <ul className="lista">
+                    {g.visiveis.map((j) => <Jogo key={j.id} jogo={j} sorteados={sorteadosSet} />)}
+                    {g.visiveis.length === 0 && <li className="muted vazio">Nenhum jogo.</li>}
+                  </ul>
+                )}
+              </section>
+            );
+          })}
+          {!carregando && !erro && gruposVisiveis.length === 0 && (
             <p className="muted center-text">Nenhum jogo neste filtro.</p>
           )}
         </section>
       </main>
     </div>
+  );
+}
+
+function resumir(jogos) {
+  const r = { 6: 0, 5: 0, 4: 0, algum: 0 };
+  for (const j of jogos) {
+    if (j.faixa) r[j.acertos] += 1;
+    if (j.acertos > 0) r.algum += 1;
+  }
+  return r;
+}
+
+function Jogo({ jogo: j, sorteados }) {
+  const classe = j.faixa ? `premio p${j.acertos}` : '';
+  return (
+    <li className={`card jogo ${classe}`}>
+      <div className="jogo-head">
+        <span className="jogo-nome">{j.nome}</span>
+        <span className={`badge ${j.acertos ? 'tem' : ''}`}>
+          {j.acertos} {j.acertos === 1 ? 'acerto' : 'acertos'}
+          {j.faixa && <> · {j.faixa}</>}
+        </span>
+      </div>
+      <div className="jogo-nums">
+        {j.numeros.map((n) => (
+          <span key={n} className={`mini ${sorteados.has(n) ? 'hit' : ''}`}>{pad(n)}</span>
+        ))}
+      </div>
+    </li>
   );
 }
 

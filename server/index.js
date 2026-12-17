@@ -100,27 +100,45 @@ async function loadJogos() {
   } catch (err) {
     throw new Error(`JSON inválido em ${path.relative(ROOT, JOGOS_FILE)}: ${err.message}`);
   }
-  // aceita { jogos: [...] } ou um array direto; cada jogo pode ser { nome, numeros } ou [n, n, ...]
-  const list = Array.isArray(data) ? data : data?.jogos;
-  if (!Array.isArray(list)) throw new Error('O arquivo deve conter uma lista "jogos".');
+  // Formato principal: { boloes: [ { nome, jogos: [...] } ] }
+  // Também aceita o formato simples { jogos: [...] } ou um array de jogos (vira um único grupo).
+  let grupos;
+  if (Array.isArray(data?.boloes)) grupos = data.boloes;
+  else if (Array.isArray(data?.jogos)) grupos = [{ nome: 'Meus jogos', jogos: data.jogos }];
+  else if (Array.isArray(data)) grupos = [{ nome: 'Meus jogos', jogos: data }];
+  else throw new Error('O arquivo deve conter uma lista "boloes" (veja data/jogos.example.json).');
 
-  return list.map((item, i) => {
-    const numeros = Array.isArray(item) ? item : item?.numeros;
-    const nome = (!Array.isArray(item) && item?.nome) || `Jogo ${i + 1}`;
-    if (!Array.isArray(numeros)) throw new Error(`${nome}: campo "numeros" ausente.`);
-    const nums = numeros.map(Number);
-    if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > 60)) {
-      throw new Error(`${nome}: números devem ser inteiros entre 1 e 60.`);
-    }
-    if (new Set(nums).size !== nums.length) throw new Error(`${nome}: números repetidos.`);
-    if (nums.length < 6 || nums.length > 20) throw new Error(`${nome}: um jogo deve ter de 6 a 20 números.`);
-    return { id: i + 1, nome: String(nome), numeros: nums.sort((a, b) => a - b) };
+  return grupos.map((grupo, g) => {
+    const nomeGrupo = String(grupo?.nome || `Bolão ${g + 1}`);
+    if (!Array.isArray(grupo?.jogos)) throw new Error(`${nomeGrupo}: campo "jogos" ausente.`);
+    return {
+      id: g + 1,
+      nome: nomeGrupo,
+      jogos: grupo.jogos.map((item, i) => validarJogo(item, i, nomeGrupo)),
+    };
   });
+}
+
+// cada jogo pode ser [n, n, ...] ou { nome, numeros }
+function validarJogo(item, i, nomeGrupo) {
+  const numeros = Array.isArray(item) ? item : item?.numeros;
+  const nome = String((!Array.isArray(item) && item?.nome) || `Jogo ${i + 1}`);
+  const ref = `${nomeGrupo} › ${nome}`;
+  if (!Array.isArray(numeros)) throw new Error(`${ref}: campo "numeros" ausente.`);
+  const nums = numeros.map(Number);
+  if (nums.some((n) => !Number.isInteger(n) || n < 1 || n > 60)) {
+    throw new Error(`${ref}: números devem ser inteiros entre 1 e 60.`);
+  }
+  if (new Set(nums).size !== nums.length) throw new Error(`${ref}: números repetidos.`);
+  if (nums.length < 6 || nums.length > 20) throw new Error(`${ref}: um jogo deve ter de 6 a 20 números.`);
+  return { id: i + 1, nome, numeros: nums.sort((a, b) => a - b) };
 }
 
 // ---------- app ----------
 const app = express();
 app.disable('x-powered-by');
+// Atrás de um proxy reverso com HTTPS (nginx, Caddy...), defina TRUST_PROXY=1 no .env
+if (process.env.TRUST_PROXY) app.set('trust proxy', Number(process.env.TRUST_PROXY) || process.env.TRUST_PROXY);
 app.use(express.json({ limit: '10kb' }));
 
 app.post('/api/login', (req, res) => {
@@ -139,7 +157,7 @@ app.post('/api/login', (req, res) => {
   res.cookie(COOKIE, createToken(APP_USER), {
     httpOnly: true,
     sameSite: 'strict',
-    secure: isProd,
+    secure: req.secure, // só exige HTTPS quando a requisição veio por HTTPS
     maxAge: SESSION_TTL_MS,
     path: '/',
   });
@@ -156,7 +174,7 @@ app.get('/api/me', requireAuth, (req, res) => res.json({ usuario: req.user }));
 app.get('/api/jogos', requireAuth, async (_req, res) => {
   try {
     res.set('Cache-Control', 'no-store');
-    res.json({ jogos: await loadJogos() });
+    res.json({ boloes: await loadJogos() });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
