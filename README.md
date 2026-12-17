@@ -49,7 +49,31 @@ npm run build   # gera o frontend em dist/
 npm start       # produção: serve dist/ + API
 ```
 
+## Deploy na Vercel
+
+O `data/jogos.json` não vai para o git, então na Vercel os jogos ficam numa **variável de ambiente**, `JOGOS_JSON`, com o conteúdo inteiro do arquivo.
+
+1. Importe o repositório na Vercel (o preset **Vite** é detectado sozinho; as rotas da pasta `api/` viram funções serverless).
+2. Em **Settings → Environment Variables**, crie:
+   - `APP_USER` e `APP_PASSWORD`
+   - `SESSION_SECRET`: obrigatório na Vercel. Gere com `node -e "console.log(crypto.randomBytes(32).toString('hex'))"`
+   - `JOGOS_JSON`: cole o conteúdo de `data/jogos.json`
+3. Faça um novo deploy (mudanças em variáveis só valem a partir do próximo deploy).
+
+Pela CLI, dá para enviar o arquivo direto, sem copiar e colar:
+
+```bash
+npx vercel env add JOGOS_JSON production < data/jogos.json
+npx vercel --prod
+```
+
+Para atualizar os jogos depois, edite a variável (ou `vercel env rm JOGOS_JSON production` + `add` de novo) e refaça o deploy.
+O `.vercelignore` impede que `.env` e `data/jogos.json` sejam enviados num deploy feito pela CLI.
+
+> Localmente, se `JOGOS_JSON` estiver definida ela tem prioridade sobre o arquivo.
+
 ## Como funciona
 
-- `server/index.js`: Express. Faz o login comparando com o `.env`, cria um cookie de sessão httpOnly assinado (expira em 12h) e só entrega os jogos (`/api/jogos`) para quem está autenticado. Após 5 tentativas erradas, o IP fica bloqueado por 5 minutos.
+- `server/core.js`: lógica compartilhada (login, sessão, leitura dos jogos). `server/index.js` é o servidor Express local e `api/*.js` são as funções da Vercel; ambos usam o core.
+- Servidor: Faz o login comparando com o `.env`, cria um cookie de sessão httpOnly assinado (expira em 12h) e só entrega os jogos (`/api/jogos`) para quem está autenticado. Após 5 tentativas erradas, o IP fica bloqueado por 5 minutos.
 - `src/`: React. Informe os 6 números sorteados tocando no volante ou digitando (ex.: `04 12 23 35 47 58`). Os jogos aparecem agrupados por bolão (cada grupo pode ser recolhido), ordenados por acertos, com destaque para Sena, Quina e Quadra.

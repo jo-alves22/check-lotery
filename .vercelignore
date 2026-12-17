@@ -1,0 +1,4 @@
+# Nunca enviar segredos/dados pessoais no deploy via CLI
+.env
+data/jogos.json
+node_modules
