@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from './api.js';
+import Trevo from './Trevo.jsx';
 
 export default function Login({ onLogin }) {
   const [usuario, setUsuario] = useState('');
@@ -24,7 +25,7 @@ export default function Login({ onLogin }) {
     <main className="login">
       <form className="card login-card" onSubmit={entrar}>
         <div className="brand">
-          <span className="brand-ball">6</span>
+          <Trevo />
           <h1>Apuração Mega-Sena</h1>
         </div>
         <label>

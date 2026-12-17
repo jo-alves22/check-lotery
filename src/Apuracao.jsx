@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, UnauthorizedError } from './api.js';
+import Trevo from './Trevo.jsx';
 
 const TOTAL_SORTEADOS = 6;
 const STORAGE_KEY = 'megasena:sorteados';
@@ -96,7 +97,7 @@ export default function Apuracao({ usuario, onLogout, onUnauthorized }) {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-ball">6</span>
+          <Trevo />
           <strong>Apuração Mega-Sena</strong>
         </div>
         <div className="topbar-actions">
