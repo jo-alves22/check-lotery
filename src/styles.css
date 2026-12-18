@@ -293,3 +293,5 @@ input:focus { outline: 2px solid var(--primary); outline-offset: 1px; border-col
   .filtros { margin: 0; padding: 0; }
   .lista { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 }
+
+.usuario-logado { font-size: 0.9rem; max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

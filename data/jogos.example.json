@@ -1,25 +1,33 @@
 {
-  "boloes": [
-    {
-      "nome": "Bolão da empresa",
-      "jogos": [
-        [4, 12, 23, 35, 47, 58],
-        [1, 9, 17, 28, 39, 60],
-        [3, 14, 22, 31, 44, 52, 57]
+  "usuarios": {
+    "jonas": {
+      "boloes": [
+        {
+          "nome": "Bolão da empresa",
+          "jogos": [
+            [4, 12, 23, 35, 47, 58],
+            [1, 9, 17, 28, 39, 60],
+            [3, 14, 22, 31, 44, 52, 57]
+          ]
+        },
+        {
+          "nome": "Meus jogos",
+          "jogos": [
+            { "nome": "Surpresinha", "numeros": [7, 13, 21, 34, 48, 59] }
+          ]
+        }
       ]
     },
-    {
-      "nome": "Bolão família",
-      "jogos": [
-        { "nome": "Aposta da vó", "numeros": [5, 10, 15, 20, 25, 30] },
-        { "nome": "Surpresinha", "numeros": [2, 11, 19, 33, 41, 55] }
-      ]
-    },
-    {
-      "nome": "Meus jogos",
-      "jogos": [
-        [7, 13, 21, 34, 48, 59]
+    "elizete": {
+      "boloes": [
+        {
+          "nome": "Bolão família",
+          "jogos": [
+            { "nome": "Aposta da vó", "numeros": [5, 10, 15, 20, 25, 30] },
+            [2, 11, 19, 33, 41, 55]
+          ]
+        }
       ]
     }
-  ]
+  }
 }

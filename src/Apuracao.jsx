@@ -101,7 +101,7 @@ export default function Apuracao({ usuario, onLogout, onUnauthorized }) {
           <strong>Apuração Mega-Sena</strong>
         </div>
         <div className="topbar-actions">
-          <span className="muted hide-mobile">{usuario}</span>
+          <span className="muted usuario-logado">{usuario}</span>
           <button className="btn btn-ghost" onClick={onLogout}>Sair</button>
         </div>
       </header>

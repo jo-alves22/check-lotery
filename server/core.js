@@ -8,24 +8,45 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const COOKIE = 'megasena_session';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12h
 
-const env = () => ({
-  user: process.env.APP_USER,
-  password: process.env.APP_PASSWORD,
-  secret: process.env.SESSION_SECRET || fallbackSecret,
-});
 // sem SESSION_SECRET as sessões valem só enquanto o processo viver (ok local; na Vercel defina sempre)
 const fallbackSecret = crypto.randomBytes(32).toString('hex');
+const secret = () => process.env.SESSION_SECRET || fallbackSecret;
+
+// ---------- usuários ----------
+// APP_USERS=jonas,elizete  +  APP_PASSWORD_JONAS=...  APP_PASSWORD_ELIZETE=...
+// (o formato antigo APP_USER + APP_PASSWORD continua aceito como mais um usuário)
+export const normalizeUser = (u) => String(u ?? '').trim().toLowerCase();
+const passwordVar = (key) => `APP_PASSWORD_${key.toUpperCase().replaceAll(/[^A-Z0-9]/g, '_')}`;
+
+function loadUsers() {
+  const users = new Map(); // chave normalizada -> { nome, senha }
+  for (const nome of (process.env.APP_USERS || '').split(',').map((s) => s.trim()).filter(Boolean)) {
+    const key = normalizeUser(nome);
+    users.set(key, { nome, senha: process.env[passwordVar(key)], varSenha: passwordVar(key) });
+  }
+  if (process.env.APP_USER) {
+    users.set(normalizeUser(process.env.APP_USER), {
+      nome: process.env.APP_USER.trim(),
+      senha: process.env.APP_PASSWORD,
+      varSenha: 'APP_PASSWORD',
+    });
+  }
+  return users;
+}
 
 export function configError() {
-  const { user, password } = env();
-  if (!user || !password) return 'Defina APP_USER e APP_PASSWORD (arquivo .env ou variáveis de ambiente).';
+  const users = loadUsers();
+  if (users.size === 0) return 'Defina APP_USERS e as senhas APP_PASSWORD_<USUARIO> (arquivo .env ou variáveis de ambiente).';
+  for (const u of users.values()) {
+    if (!u.senha) return `Defina a senha de "${u.nome}" na variável ${u.varSenha}.`;
+  }
   // na Vercel há várias instâncias: sem um segredo fixo, cada uma assinaria sessões com uma chave diferente
   if (process.env.VERCEL && !process.env.SESSION_SECRET) return 'Defina SESSION_SECRET nas variáveis de ambiente da Vercel.';
   return null;
 }
 
 // ---------- sessão (token assinado com HMAC, sem estado no servidor) ----------
-const sign = (data) => crypto.createHmac('sha256', env().secret).update(data).digest('base64url');
+const sign = (data) => crypto.createHmac('sha256', secret()).update(data).digest('base64url');
 
 function createToken(user) {
   const payload = Buffer.from(JSON.stringify({ u: user, exp: Date.now() + SESSION_TTL_MS })).toString('base64url');
@@ -101,7 +122,8 @@ async function readJogosSource() {
   }
 }
 
-export async function loadBoloes() {
+// Retorna somente os bolões do usuário informado (chave normalizada).
+export async function loadBoloes(userKey) {
   const { raw, origem } = await readJogosSource();
   let data;
   try {
@@ -109,13 +131,26 @@ export async function loadBoloes() {
   } catch (err) {
     throw new Error(`JSON inválido em ${origem}: ${err.message}`);
   }
-  // Formato principal: { boloes: [ { nome, jogos: [...] } ] }
-  // Também aceita o formato simples { jogos: [...] } ou um array de jogos (vira um único grupo).
+
+  // Formato principal: { usuarios: { jonas: { boloes: [...] }, elizete: { boloes: [...] } } }
+  let doUsuario;
+  if (data?.usuarios && typeof data.usuarios === 'object') {
+    const entrada = Object.entries(data.usuarios).find(([nome]) => normalizeUser(nome) === userKey);
+    if (!entrada) return []; // usuário ainda sem jogos cadastrados
+    doUsuario = entrada[1];
+  } else if (loadUsers().size === 1) {
+    // Arquivo sem separação por usuário só é aceito quando existe um único usuário
+    doUsuario = data;
+  } else {
+    throw new Error('Com mais de um usuário, os jogos precisam estar separados em "usuarios" (veja data/jogos.example.json).');
+  }
+
+  // Dentro do usuário: { boloes: [ { nome, jogos } ] }, { jogos: [...] } (um grupo só) ou um array de jogos.
   let grupos;
-  if (Array.isArray(data?.boloes)) grupos = data.boloes;
-  else if (Array.isArray(data?.jogos)) grupos = [{ nome: 'Meus jogos', jogos: data.jogos }];
-  else if (Array.isArray(data)) grupos = [{ nome: 'Meus jogos', jogos: data }];
-  else throw new Error('Os jogos devem conter uma lista "boloes" (veja data/jogos.example.json).');
+  if (Array.isArray(doUsuario?.boloes)) grupos = doUsuario.boloes;
+  else if (Array.isArray(doUsuario?.jogos)) grupos = [{ nome: 'Meus jogos', jogos: doUsuario.jogos }];
+  else if (Array.isArray(doUsuario)) grupos = [{ nome: 'Meus jogos', jogos: doUsuario }];
+  else throw new Error('Seus jogos devem conter uma lista "boloes" (veja data/jogos.example.json).');
 
   return grupos.map((grupo, g) => {
     const nomeGrupo = String(grupo?.nome || `Bolão ${g + 1}`);
@@ -146,7 +181,15 @@ function validarJogo(item, i, nomeGrupo) {
 // ---------- rotas ----------
 // Cada rota recebe { method, body, cookie, ip, secure } e devolve { status, json, setCookie? }.
 const fail = (status, error) => ({ status, json: { error } });
-const authed = (req) => verifyToken(readCookie(req.cookie, COOKIE));
+// Sessão válida E usuário ainda existente no .env (remover o usuário derruba a sessão dele).
+function authed(req) {
+  const session = verifyToken(readCookie(req.cookie, COOKIE));
+  const user = session && loadUsers().get(session.u);
+  return user ? { key: session.u, nome: user.nome } : null;
+}
+
+// Senha usada só para gastar o mesmo tempo quando o usuário não existe
+const DUMMY_PASSWORD = crypto.randomBytes(16).toString('hex');
 
 export const routes = {
   login(req) {
@@ -155,20 +198,20 @@ export const routes = {
     if (cfg) return fail(500, cfg);
     if (isLocked(req.ip)) return fail(429, 'Muitas tentativas. Aguarde alguns minutos.');
 
-    const { user, password } = env();
     const { usuario, senha } = req.body || {};
-    // avalia os dois sempre, para não vazar qual campo está errado pelo tempo de resposta
-    const okUser = safeEqual(usuario ?? '', user);
-    const okPass = safeEqual(senha ?? '', password);
-    if (!(okUser && okPass)) {
+    const key = normalizeUser(usuario);
+    const user = loadUsers().get(key);
+    // compara a senha mesmo se o usuário não existir, para não revelar pelo tempo quais usuários existem
+    const okPass = safeEqual(senha ?? '', user ? user.senha : DUMMY_PASSWORD);
+    if (!(user && okPass)) {
       registerFailure(req.ip);
       return fail(401, 'Usuário ou senha inválidos');
     }
     attempts.delete(req.ip);
     return {
       status: 200,
-      json: { usuario: user },
-      setCookie: sessionCookie(createToken(user), SESSION_TTL_MS, req.secure),
+      json: { usuario: user.nome },
+      setCookie: sessionCookie(createToken(key), SESSION_TTL_MS, req.secure),
     };
   },
 
@@ -178,14 +221,15 @@ export const routes = {
   },
 
   me(req) {
-    const session = authed(req);
-    return session ? { status: 200, json: { usuario: session.u } } : fail(401, 'Não autenticado');
+    const user = authed(req);
+    return user ? { status: 200, json: { usuario: user.nome } } : fail(401, 'Não autenticado');
   },
 
   async jogos(req) {
-    if (!authed(req)) return fail(401, 'Não autenticado');
+    const user = authed(req);
+    if (!user) return fail(401, 'Não autenticado');
     try {
-      return { status: 200, json: { boloes: await loadBoloes() } };
+      return { status: 200, json: { boloes: await loadBoloes(user.key) } };
     } catch (err) {
       return fail(500, err.message);
     }
